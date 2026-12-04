@@ -40,10 +40,10 @@ jobs:
 
       - name: Build Next.js Web App
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL || 'file:./dev.db' }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/postgres' }}
           JWT_SECRET: ${{ secrets.JWT_SECRET || 'ci_build_jwt_secret_32_chars_long_key_sample' }}
           NEXT_PUBLIC_APP_URL: ${{ github.event.inputs.server_url || 'https://fitnessdrive.vercel.app' }}
-        run: npm run build
+        run: npx prisma generate && npx next build
 
       - name: Sync Capacitor Android
         env:

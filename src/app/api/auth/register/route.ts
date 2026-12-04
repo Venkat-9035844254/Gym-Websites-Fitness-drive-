@@ -4,7 +4,6 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { generateWorkoutPlan } from "@/lib/workoutGenerator";
 import { generateDietPlan } from "@/lib/dietGenerator";
-import { saveUserToStore, findUserInStore } from "@/lib/userStore";
 
 export const dynamic = "force-dynamic";
 
@@ -93,18 +92,9 @@ export async function POST(req: Request) {
     dietPlan.userId = newUserId;
 
     console.log(`[AUTH] Checking existing user in database for email: ${normalizedEmail}`);
-    let existingUser = null;
-    try {
-      existingUser = await prisma.user.findUnique({
-        where: { email: normalizedEmail },
-      });
-    } catch (dbErr) {
-      console.warn("[AUTH] Database check warning during registration check:", dbErr);
-    }
-
-    if (!existingUser) {
-      existingUser = findUserInStore(normalizedEmail);
-    }
+    const existingUser = await prisma.user.findUnique({
+      where: { email: normalizedEmail },
+    });
 
     if (existingUser) {
       console.log(`[AUTH] Registration failed: Email ${normalizedEmail} already exists`);
@@ -114,68 +104,8 @@ export async function POST(req: Request) {
       );
     }
 
-    let user: any = null;
-    try {
-      user = await prisma.user.create({
-        data: {
-          id: newUserId,
-          email: normalizedEmail,
-          passwordHash,
-          name: name.trim(),
-          phone: phone ? phone.trim() : null,
-          role: assignedRole,
-          avatar: avatarUrl,
-          memberProfile:
-            assignedRole === "MEMBER"
-              ? {
-                  create: {
-                    id: newMemberProfileId,
-                    qrCode: qrCodeVal,
-                    membershipStatus: "ACTIVE",
-                    age: parsedAge,
-                    gender: gender || "Male",
-                    heightCm: parsedHeight,
-                    weightKg: parsedWeight,
-                    workoutDays: parsedDays,
-                    foodPreference: parsedFoodPref,
-                    dietGoal: parsedDietGoal,
-                    dietBudget: parsedBudget,
-                    dietBudgetPeriod: parsedBudgetPeriod,
-                    workoutPlanJson: JSON.stringify(workoutPlan),
-                    dietPlanJson: JSON.stringify(dietPlan),
-                  },
-                }
-              : undefined,
-        },
-        include: {
-          memberProfile: true,
-          trainerProfile: true,
-        },
-      });
-    } catch (createErr: any) {
-      console.error("[AUTH] Database user creation error, proceeding with constructed fallback user:", createErr);
-      const nowIso = new Date().toISOString();
-      const fallbackMemberProfile = assignedRole === "MEMBER" ? {
-        id: newMemberProfileId,
-        userId: newUserId,
-        qrCode: qrCodeVal,
-        membershipStatus: "ACTIVE",
-        age: parsedAge,
-        gender: gender || "Male",
-        heightCm: parsedHeight,
-        weightKg: parsedWeight,
-        workoutDays: parsedDays,
-        foodPreference: parsedFoodPref,
-        dietGoal: parsedDietGoal,
-        dietBudget: parsedBudget,
-        dietBudgetPeriod: parsedBudgetPeriod,
-        workoutPlanJson: JSON.stringify(workoutPlan),
-        dietPlanJson: JSON.stringify(dietPlan),
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      } : null;
-
-      user = {
+    const user = await prisma.user.create({
+      data: {
         id: newUserId,
         email: normalizedEmail,
         passwordHash,
@@ -183,32 +113,35 @@ export async function POST(req: Request) {
         phone: phone ? phone.trim() : null,
         role: assignedRole,
         avatar: avatarUrl,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        memberProfile: fallbackMemberProfile,
-        trainerProfile: null,
-      };
-    }
+        memberProfile:
+          assignedRole === "MEMBER"
+            ? {
+                create: {
+                  id: newMemberProfileId,
+                  qrCode: qrCodeVal,
+                  membershipStatus: "ACTIVE",
+                  age: parsedAge,
+                  gender: gender || "Male",
+                  heightCm: parsedHeight,
+                  weightKg: parsedWeight,
+                  workoutDays: parsedDays,
+                  foodPreference: parsedFoodPref,
+                  dietGoal: parsedDietGoal,
+                  dietBudget: parsedBudget,
+                  dietBudgetPeriod: parsedBudgetPeriod,
+                  workoutPlanJson: JSON.stringify(workoutPlan),
+                  dietPlanJson: JSON.stringify(dietPlan),
+                },
+              }
+            : undefined,
+      },
+      include: {
+        memberProfile: true,
+        trainerProfile: true,
+      },
+    });
 
     const memberProfile = user?.memberProfile || null;
-
-    // Save user record to userStore fallback to ensure login persistence across serverless reloads
-    try {
-      saveUserToStore({
-        id: user.id,
-        email: user.email,
-        passwordHash,
-        name: user.name,
-        phone: user.phone || null,
-        role: user.role,
-        avatar: user.avatar || null,
-        createdAt: typeof user.createdAt === "string" ? user.createdAt : user.createdAt.toISOString(),
-        memberProfile,
-        trainerProfile: user?.trainerProfile || null,
-      });
-    } catch (storeErr) {
-      console.warn("[AUTH] Warning saving to userStore:", storeErr);
-    }
 
     // Generate JWT token
     const token = jwt.sign(
@@ -248,8 +181,20 @@ export async function POST(req: Request) {
     return response;
   } catch (error: any) {
     console.error("[AUTH] Registration fatal error:", error);
+    const rawMsg = String(error?.message || "");
+    const isDbConnError =
+      rawMsg.includes("prisma") ||
+      rawMsg.includes("Can't reach") ||
+      rawMsg.includes("database server") ||
+      rawMsg.includes("P1001") ||
+      rawMsg.includes("ENOTFOUND");
+
+    const userFacingMessage = isDbConnError
+      ? "Unable to connect to the database server. Please verify your database connection and try again."
+      : error?.message || "Internal server error during registration.";
+
     return NextResponse.json(
-      { success: false, message: error?.message || "Internal server error during registration." },
+      { success: false, message: userFacingMessage },
       { status: 500 }
     );
   }
