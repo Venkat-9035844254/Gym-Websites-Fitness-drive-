@@ -34,8 +34,9 @@ export async function POST(
   members[mIdx] = member;
   saveMembers(members);
 
-  // Generate invoice
+  // Generate invoice (fees only, no GST)
   const invNumber = `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const renewalAmount = billingCycle === "YEARLY" ? 42990 : 4499;
   const newInvoice = {
     id: `inv-${Date.now()}`,
     invoiceNumber: invNumber,
@@ -43,9 +44,9 @@ export async function POST(
     userName: "Member",
     userEmail: "member@apexfitness.com",
     planName: `${planName} (Renewal)`,
-    amount: billingCycle === "YEARLY" ? 42990 : 4499,
-    taxAmount: billingCycle === "YEARLY" ? 7738 : 810,
-    totalAmount: billingCycle === "YEARLY" ? 50728 : 5309,
+    amount: renewalAmount,
+    taxAmount: 0,
+    totalAmount: renewalAmount,
     status: "PAID" as const,
     issuedDate: new Date().toISOString().split("T")[0],
     dueDate: new Date().toISOString().split("T")[0],

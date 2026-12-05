@@ -72,105 +72,111 @@ export async function POST(req: Request) {
     }
 
     const now = new Date();
+    const parsedAmount = parseFloat(amount);
     const manualRefId = `MANUAL-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
-    // Perform database transaction to create Payment, Membership, and VerificationRequest atomically
-    const result = await prisma.$transaction(async (tx) => {
-      // 1. Create Payment record in PENDING_VERIFICATION status
-      const payment = await tx.payment.create({
-        data: {
-          userId: authUser.id,
-          razorpayPaymentId: `PAY-${manualRefId}`,
-          razorpayOrderId: `ORD-${manualRefId}`,
-          amount: parseFloat(amount),
-          currency: "INR",
-          status: "PENDING_VERIFICATION",
-          paymentMethod: paymentMethod || "MANUAL",
-          email: authUser.email,
-          contact: authUser.phone || null,
-          captured: false,
-        },
-      });
+    // Perform database transaction to create Membership, Payment, and VerificationRequest atomically
+    const result = await prisma.$transaction(
+      async (tx) => {
+        // 1. Create Membership record in PENDING_VERIFICATION status
+        const membership = await tx.membership.create({
+          data: {
+            memberId: memberProfile.id,
+            planId: planId,
+            startDate: now,
+            endDate: now, // Will be set upon admin approval
+            amountPaid: parsedAmount,
+            status: "PENDING_VERIFICATION",
+            billingCycle: billingCycle,
+          },
+        });
 
-      // 2. Create Membership record in PENDING_VERIFICATION status
-      const membership = await tx.membership.create({
-        data: {
-          memberId: memberProfile.id,
-          planId: planId,
-          startDate: now,
-          endDate: now, // Will be set upon admin approval
-          amountPaid: parseFloat(amount),
-          status: "PENDING_VERIFICATION",
-          billingCycle: billingCycle,
-        },
-      });
+        // 2. Create Payment record linked directly to membership in PENDING_VERIFICATION status
+        const payment = await tx.payment.create({
+          data: {
+            userId: authUser.id,
+            membershipId: membership.id,
+            razorpayPaymentId: `PAY-${manualRefId}`,
+            razorpayOrderId: `ORD-${manualRefId}`,
+            amount: parsedAmount,
+            currency: "INR",
+            status: "PENDING_VERIFICATION",
+            paymentMethod: paymentMethod || "MANUAL",
+            email: authUser.email,
+            contact: authUser.phone || null,
+            captured: false,
+          },
+        });
 
-      // Link payment to membership
-      await tx.payment.update({
-        where: { id: payment.id },
-        data: { membershipId: membership.id },
-      });
+        // 3. Create VerificationRequest and update MemberProfile status in parallel
+        const [verificationRequest] = await Promise.all([
+          tx.verificationRequest.create({
+            data: {
+              memberId: memberProfile.id,
+              userId: authUser.id,
+              planId: planId,
+              paymentId: payment.id,
+              membershipId: membership.id,
+              amount: parsedAmount,
+              billingCycle: billingCycle,
+              paymentMethod: paymentMethod || "MANUAL",
+              transactionRef: transactionRef.trim(),
+              receiptUrl: receiptUrl || null,
+              status: "PENDING_VERIFICATION",
+              requestDate: now,
+            },
+            include: {
+              plan: true,
+              payment: true,
+            },
+          }),
+          tx.memberProfile.update({
+            where: { id: memberProfile.id },
+            data: {
+              membershipStatus: "PENDING_VERIFICATION",
+              currentPlanId: planId,
+            },
+          }),
+        ]);
 
-      // 3. Create VerificationRequest
-      const verificationRequest = await tx.verificationRequest.create({
-        data: {
-          memberId: memberProfile.id,
-          userId: authUser.id,
-          planId: planId,
-          paymentId: payment.id,
-          membershipId: membership.id,
-          amount: parseFloat(amount),
-          billingCycle: billingCycle,
-          paymentMethod: paymentMethod || "MANUAL",
-          transactionRef: transactionRef.trim(),
-          receiptUrl: receiptUrl || null,
-          status: "PENDING_VERIFICATION",
-          requestDate: now,
-        },
-        include: {
-          plan: true,
-          payment: true,
-        },
-      });
+        return verificationRequest;
+      },
+      {
+        maxWait: 10000,
+        timeout: 20000,
+      }
+    );
 
-      // Update MemberProfile status
-      await tx.memberProfile.update({
-        where: { id: memberProfile.id },
-        data: {
-          membershipStatus: "PENDING_VERIFICATION",
-          currentPlanId: planId,
-        },
-      });
-
-      // Find admin user(s) to create system notification
-      const adminUsers = await tx.user.findMany({
+    // 4. Create admin & member notifications outside the critical transaction so notifications never trigger a transaction timeout
+    try {
+      const adminUsers = await prisma.user.findMany({
         where: { role: "ADMIN" },
         select: { id: true },
       });
 
-      for (const admin of adminUsers) {
-        await tx.notification.create({
-          data: {
-            userId: admin.id,
-            title: "New Membership Verification Request",
-            message: `${authUser.name} submitted a ${billingCycle} payment verification request for ${plan.name} (₹${amount}). Ref: ${transactionRef}`,
-            type: "PAYMENT",
-          },
-        });
-      }
-
-      // Create notification for the member confirming request submission
-      await tx.notification.create({
-        data: {
+      const notificationsToCreate = [
+        ...adminUsers.map((admin) => ({
+          userId: admin.id,
+          title: "New Membership Verification Request",
+          message: `${authUser.name} submitted a ${billingCycle} payment verification request for ${plan.name} (₹${parsedAmount}). Ref: ${transactionRef}`,
+          type: "PAYMENT",
+        })),
+        {
           userId: authUser.id,
           title: "Payment Request Submitted",
           message: `Your membership payment request for ${plan.name} (${billingCycle}) has been submitted successfully. Please wait for Owner verification.`,
           type: "PAYMENT",
         },
-      });
+      ];
 
-      return verificationRequest;
-    });
+      if (notificationsToCreate.length > 0) {
+        await prisma.notification.createMany({
+          data: notificationsToCreate,
+        });
+      }
+    } catch (notifErr) {
+      console.warn("Non-blocking notification warning after verification request:", notifErr);
+    }
 
     return NextResponse.json({
       success: true,
@@ -179,8 +185,15 @@ export async function POST(req: Request) {
     });
   } catch (error: any) {
     console.error("Error submitting verification request:", error);
+    const rawMsg = String(error?.message || "");
+    const isPrismaTechnical = rawMsg.includes("prisma.") || rawMsg.includes("Transaction") || rawMsg.includes("P1001");
     return NextResponse.json(
-      { success: false, message: error?.message || "Internal server error" },
+      {
+        success: false,
+        message: isPrismaTechnical
+          ? "Could not complete submission due to a temporary server delay. Please try again."
+          : error?.message || "Internal server error",
+      },
       { status: 500 }
     );
   }

@@ -68,8 +68,8 @@ export async function POST(req: Request) {
 
     const dietPrice = hasDietPlan ? 500 * durationMultiplier : 0;
     const basePrice = planBasePrice + dietPrice;
-    const taxAmount = Math.round(basePrice * 0.18); // 18% GST
-    const totalAmountINR = basePrice + taxAmount;
+    const taxAmount = 0;
+    const totalAmountINR = basePrice;
     const amountInPaise = Math.round(totalAmountINR * 100);
 
     if (amountInPaise < 100) {

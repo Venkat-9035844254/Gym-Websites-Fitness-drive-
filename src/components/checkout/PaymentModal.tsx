@@ -62,8 +62,8 @@ export function PaymentModal({
 
   const dietPrice = hasDietPlan ? 500 * durationMultiplier : 0;
   const basePrice = planBasePrice + dietPrice;
-  const taxAmount = Math.round(basePrice * 0.18); // 18% GST
-  const totalAmount = basePrice + taxAmount;
+  const taxAmount = 0;
+  const totalAmount = basePrice;
 
   const cycleLabel =
     billingCycle === "MONTHLY" ? "MONTHLY" : billingCycle === "SIX_MONTHS" ? "6 MONTHS" : "YEARLY";
@@ -245,12 +245,8 @@ export function PaymentModal({
                       <span>+{formatCurrency(dietPrice)}</span>
                     </div>
                   )}
-                  <div className="flex justify-between">
-                    <span>GST Tax (18%)</span>
-                    <span>{formatCurrency(taxAmount)}</span>
-                  </div>
                   <div className="flex justify-between pt-1 font-bold text-white text-sm">
-                    <span>Total Due</span>
+                    <span>Total Fees Due</span>
                     <span className="text-cyan-400">{formatCurrency(totalAmount)}</span>
                   </div>
                 </div>

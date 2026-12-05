@@ -22,7 +22,7 @@ export function PrintableInvoice({ invoice }: { invoice: Invoice }) {
             <span className="text-base font-extrabold text-white font-display print:text-black">
               APEX ATHLETICS
             </span>
-            <span className="block text-[10px] text-slate-400">Official Tax Receipt</span>
+            <span className="block text-[10px] text-slate-400">Official Payment Receipt</span>
           </div>
         </div>
 
@@ -59,10 +59,12 @@ export function PrintableInvoice({ invoice }: { invoice: Invoice }) {
             <span>{invoice.planName}</span>
             <span>{formatCurrency(invoice.amount)}</span>
           </div>
-          <div className="flex justify-between text-slate-400 text-[11px]">
-            <span>GST Tax (18%)</span>
-            <span>{formatCurrency(invoice.taxAmount)}</span>
-          </div>
+          {invoice.taxAmount > 0 && (
+            <div className="flex justify-between text-slate-400 text-[11px]">
+              <span>GST Tax (18%)</span>
+              <span>{formatCurrency(invoice.taxAmount)}</span>
+            </div>
+          )}
         </div>
         <div className="bg-slate-900/60 px-4 py-3 flex justify-between font-bold text-sm text-cyan-400 border-t border-slate-800">
           <span>Total Paid</span>

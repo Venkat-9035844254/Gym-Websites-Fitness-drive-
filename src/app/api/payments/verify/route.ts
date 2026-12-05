@@ -85,106 +85,112 @@ export async function POST(req: Request) {
     }
 
     // 4. Perform atomic database transaction to update Order, create Payment, activate Membership, & generate Invoice
-    const result = await prisma.$transaction(async (tx) => {
-      // a. Mark Order as PAID
-      const updatedOrder = await tx.order.update({
-        where: { id: existingOrder.id },
-        data: { status: "PAID" },
-      });
+    const result = await prisma.$transaction(
+      async (tx) => {
+        // a. Mark Order as PAID
+        const updatedOrder = await tx.order.update({
+          where: { id: existingOrder.id },
+          data: { status: "PAID" },
+        });
 
-      // b. Record Payment entry in DB
-      const newPayment = await tx.payment.create({
-        data: {
-          orderId: existingOrder.id,
-          userId: user.id,
-          razorpayPaymentId: razorpay_payment_id,
-          razorpayOrderId: razorpay_order_id,
-          amount: existingOrder.amount,
-          currency: existingOrder.currency,
-          status: "CAPTURED",
-          paymentMethod: "RAZORPAY",
-          email: user.email,
-          contact: user.phone || null,
-          captured: true,
-        },
-      });
-
-      // c. Grant purchased product/service (Membership)
-      let memberProfile = await tx.memberProfile.findUnique({
-        where: { userId: user.id },
-      });
-
-      if (!memberProfile) {
-        memberProfile = await tx.memberProfile.create({
+        // b. Record Payment entry in DB
+        const newPayment = await tx.payment.create({
           data: {
+            orderId: existingOrder.id,
             userId: user.id,
-            membershipStatus: "ACTIVE",
-            currentPlanId: existingOrder.planId,
+            razorpayPaymentId: razorpay_payment_id,
+            razorpayOrderId: razorpay_order_id,
+            amount: existingOrder.amount,
+            currency: existingOrder.currency,
+            status: "CAPTURED",
+            paymentMethod: "RAZORPAY",
+            email: user.email,
+            contact: user.phone || null,
+            captured: true,
           },
         });
-      } else {
-        await tx.memberProfile.update({
-          where: { id: memberProfile.id },
+
+        // c. Grant purchased product/service (Membership)
+        let memberProfile = await tx.memberProfile.findUnique({
+          where: { userId: user.id },
+        });
+
+        if (!memberProfile) {
+          memberProfile = await tx.memberProfile.create({
+            data: {
+              userId: user.id,
+              membershipStatus: "ACTIVE",
+              currentPlanId: existingOrder.planId,
+            },
+          });
+        } else {
+          await tx.memberProfile.update({
+            where: { id: memberProfile.id },
+            data: {
+              membershipStatus: "ACTIVE",
+              currentPlanId: existingOrder.planId || memberProfile.currentPlanId,
+            },
+          });
+        }
+
+        // Calculate membership end date based on billing cycle
+        const cycle = existingOrder.billingCycle || "MONTHLY";
+        const durationMonths = cycle === "MONTHLY" ? 1 : cycle === "SIX_MONTHS" ? 6 : 12;
+        const startDate = new Date();
+        const endDate = new Date(startDate);
+        endDate.setMonth(endDate.getMonth() + durationMonths);
+
+        let createdMembership = null;
+        if (existingOrder.planId) {
+          createdMembership = await tx.membership.create({
+            data: {
+              memberId: memberProfile.id,
+              planId: existingOrder.planId,
+              startDate: startDate,
+              endDate: endDate,
+              amountPaid: existingOrder.amount,
+              status: "ACTIVE",
+              billingCycle: cycle,
+            },
+          });
+
+          // Link payment to membership
+          await tx.payment.update({
+            where: { id: newPayment.id },
+            data: { membershipId: createdMembership.id },
+          });
+        }
+
+        // d. Create Invoice record (fees only, no GST)
+        const invNumber = `INV-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
+        const basePrice = existingOrder.amount;
+        const taxAmount = 0;
+
+        const createdInvoice = await tx.invoice.create({
           data: {
-            membershipStatus: "ACTIVE",
-            currentPlanId: existingOrder.planId || memberProfile.currentPlanId,
-          },
-        });
-      }
-
-      // Calculate membership end date based on billing cycle
-      const cycle = existingOrder.billingCycle || "MONTHLY";
-      const durationMonths = cycle === "MONTHLY" ? 1 : cycle === "SIX_MONTHS" ? 6 : 12;
-      const startDate = new Date();
-      const endDate = new Date(startDate);
-      endDate.setMonth(endDate.getMonth() + durationMonths);
-
-      let createdMembership = null;
-      if (existingOrder.planId) {
-        createdMembership = await tx.membership.create({
-          data: {
-            memberId: memberProfile.id,
-            planId: existingOrder.planId,
-            startDate: startDate,
-            endDate: endDate,
-            amountPaid: existingOrder.amount,
-            status: "ACTIVE",
-            billingCycle: cycle,
+            invoiceNumber: invNumber,
+            userId: user.id,
+            paymentId: newPayment.id,
+            amount: basePrice,
+            taxAmount: taxAmount,
+            totalAmount: existingOrder.amount,
+            status: "PAID",
+            issuedDate: new Date(),
+            dueDate: new Date(),
           },
         });
 
-        // Link payment to membership
-        await tx.payment.update({
-          where: { id: newPayment.id },
-          data: { membershipId: createdMembership.id },
-        });
+        return {
+          order: updatedOrder,
+          payment: newPayment,
+          invoice: createdInvoice,
+        };
+      },
+      {
+        maxWait: 10000,
+        timeout: 20000,
       }
-
-      // d. Create Invoice record
-      const invNumber = `INV-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
-      const basePrice = Math.round(existingOrder.amount / 1.18);
-      const taxAmount = existingOrder.amount - basePrice;
-
-      const createdInvoice = await tx.invoice.create({
-        data: {
-          invoiceNumber: invNumber,
-          userId: user.id,
-          paymentId: newPayment.id,
-          amount: basePrice,
-          taxAmount: taxAmount,
-          totalAmount: existingOrder.amount,
-          status: "PAID",
-          issuedDate: new Date(),
-          dueDate: new Date(),
-        },
-      });
-
-      return {
-        order: updatedOrder,
-        payment: newPayment,
-        invoice: createdInvoice,
-      };
-    });
+    );
 
     return NextResponse.json({
       success: true,

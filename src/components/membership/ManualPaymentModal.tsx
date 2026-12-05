@@ -7,6 +7,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useNotification } from "@/context/NotificationContext";
 import { ShieldCheck, CreditCard, Lock, Loader2, X, QrCode, Smartphone, Building2, CheckCircle2, AlertCircle, FileText } from "lucide-react";
 import { apiFetch } from "@/lib/apiClient";
+import { INITIAL_PLANS } from "@/lib/seedData";
 
 export function ManualPaymentModal({
   plan,
@@ -34,19 +35,23 @@ export function ManualPaymentModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const durationMultiplier = selectedCycle === "MONTHLY" ? 1 : selectedCycle === "SIX_MONTHS" ? 6 : 12;
-  const currentPlanName = plan?.name || (selectedPlanId === "plan-cardio-strength" ? "Cardio + Strength Training" : selectedPlanId === "plan-cardio-strength-core" ? "Cardio + Strength + Core" : "Strength Training");
+  const activePlanObj =
+    plan && plan.id === selectedPlanId
+      ? plan
+      : INITIAL_PLANS.find((p) => p.id === selectedPlanId) || plan || INITIAL_PLANS[0];
+
+  const currentPlanName = activePlanObj?.name || "Strength Training";
 
   const planBasePrice =
     selectedCycle === "MONTHLY"
-      ? (plan?.priceMonthly || 800)
+      ? (activePlanObj?.priceMonthly || 800)
       : selectedCycle === "SIX_MONTHS"
-      ? (plan?.priceSixMonths || 4500)
-      : (plan?.priceYearly || 9000);
+      ? (activePlanObj?.priceSixMonths || 4500)
+      : (activePlanObj?.priceYearly || 9000);
 
   const dietPrice = hasDietPlan ? 500 * durationMultiplier : 0;
   const basePrice = planBasePrice + dietPrice;
-  const taxAmount = Math.round(basePrice * 0.18); // 18% GST
-  const totalAmount = basePrice + taxAmount;
+  const totalAmount = basePrice;
 
   const cycleLabel =
     selectedCycle === "MONTHLY" ? "Monthly" : selectedCycle === "SIX_MONTHS" ? "6 Months" : "Yearly";
@@ -207,12 +212,8 @@ export function ManualPaymentModal({
                   <span>+{formatCurrency(dietPrice)}</span>
                 </div>
               )}
-              <div className="flex justify-between">
-                <span>GST Tax (18%)</span>
-                <span>{formatCurrency(taxAmount)}</span>
-              </div>
               <div className="flex justify-between pt-1 font-bold text-white text-sm">
-                <span>Total Amount Paid</span>
+                <span>Total Fees</span>
                 <span className="text-cyan-400">{formatCurrency(totalAmount)}</span>
               </div>
             </div>
