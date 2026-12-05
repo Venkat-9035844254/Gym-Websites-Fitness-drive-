@@ -20,6 +20,7 @@ export async function PATCH(req: Request) {
       gender,
       heightCm,
       weightKg,
+      currentWeightKg,
       workoutDays,
       foodPreference,
       dietGoal,
@@ -48,7 +49,8 @@ export async function PATCH(req: Request) {
     if (age !== undefined) updateData.age = parseInt(age, 10);
     if (gender !== undefined) updateData.gender = String(gender);
     if (heightCm !== undefined) updateData.heightCm = parseFloat(heightCm);
-    if (weightKg !== undefined) updateData.weightKg = parseFloat(weightKg);
+    const incomingWeight = weightKg !== undefined ? weightKg : currentWeightKg;
+    if (incomingWeight !== undefined) updateData.weightKg = parseFloat(incomingWeight);
     if (workoutDays !== undefined) updateData.workoutDays = parseInt(workoutDays, 10);
     if (foodPreference !== undefined) updateData.foodPreference = String(foodPreference);
     if (dietGoal !== undefined) updateData.dietGoal = String(dietGoal);

@@ -111,6 +111,8 @@ export default function MemberDashboard() {
   // Verification Requests & Membership Pass State
   const [verificationRequests, setVerificationRequests] = useState<any[]>([]);
   const [latestRequest, setLatestRequest] = useState<any>(null);
+  const [activeMembership, setActiveMembership] = useState<any>(null);
+  const [serverMembershipStatus, setServerMembershipStatus] = useState<string | null>(null);
   const [activePassData, setActivePassData] = useState<any>(null);
   const [showPassModal, setShowPassModal] = useState<boolean>(false);
   const [showManualModal, setShowManualModal] = useState<boolean>(false);
@@ -123,6 +125,8 @@ export default function MemberDashboard() {
       if (res.ok && data.success) {
         setVerificationRequests(data.requests || []);
         setLatestRequest(data.latestRequest || null);
+        setActiveMembership(data.activeMembership || null);
+        setServerMembershipStatus(data.membershipStatus || null);
       }
     } catch (err) {
       console.error("Failed to fetch verification requests:", err);
@@ -136,7 +140,12 @@ export default function MemberDashboard() {
   const handleGeneratePass = async () => {
     setIsLoadingPass(true);
     try {
-      const passIdToFetch = latestRequest?.id || memberProfile?.id || user?.id;
+      const passIdToFetch =
+        activeMembership?.pass?.id ||
+        latestRequest?.id ||
+        activeMembership?.id ||
+        memberProfile?.id ||
+        user?.id;
       const res = await apiFetch(`/api/memberships/pass/${encodeURIComponent(passIdToFetch)}`);
       const data = await res.json();
       if (res.ok && data.success) {
@@ -200,8 +209,15 @@ export default function MemberDashboard() {
   const [isRegenerating, setIsRegenerating] = useState<boolean>(false);
 
   // New weight log form state
-  const [newWeight, setNewWeight] = useState(memberProfile?.currentWeightKg || 75.0);
+  const [newWeight, setNewWeight] = useState(memberProfile?.currentWeightKg ?? memberProfile?.weightKg ?? 75.0);
   const [newBodyFat, setNewBodyFat] = useState(15.0);
+
+  useEffect(() => {
+    const profileWeight = memberProfile?.currentWeightKg ?? memberProfile?.weightKg;
+    if (profileWeight !== undefined && profileWeight !== null) {
+      setNewWeight(profileWeight);
+    }
+  }, [memberProfile?.currentWeightKg, memberProfile?.weightKg]);
 
   // Chat state
   const [chatMessages, setChatMessages] = useState<any[]>([]);
@@ -299,15 +315,50 @@ export default function MemberDashboard() {
     (a) => a.memberId === memberProfile?.id
   ).length;
 
-  const expiryDateStr = memberProfile?.expiryDate || "2026-09-01";
-  const todayStr = getTodayFormatted();
-  const daysRemaining = calculateDaysRemaining(expiryDateStr, todayStr);
-  const isMembershipActive = memberProfile?.membershipStatus === "ACTIVE" && daysRemaining > 0;
-
-  const currentPlan = plans.find((p: MembershipPlan) => p.id === memberProfile?.currentPlanId) || plans[0] || {
-    name: "Strength Training Pass",
-    priceMonthly: 800,
+  const toYyyyMmDd = (d: Date | string) => {
+    const parsed = new Date(d);
+    return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString().split("T")[0];
   };
+
+  const approvedCycle = activeMembership?.billingCycle || latestRequest?.billingCycle || "MONTHLY";
+  const approvedStartDate =
+    activeMembership?.startDate || latestRequest?.verifiedAt || latestRequest?.createdAt;
+
+  let expiryDateStr = "";
+  if (activeMembership?.endDate) {
+    expiryDateStr = toYyyyMmDd(activeMembership.endDate);
+  } else if (activePassData?.endDate) {
+    expiryDateStr = toYyyyMmDd(activePassData.endDate);
+  } else if (memberProfile?.expiryDate) {
+    expiryDateStr = toYyyyMmDd(memberProfile.expiryDate);
+  } else if (latestRequest?.status === "APPROVED" && approvedStartDate) {
+    const base = new Date(approvedStartDate);
+    if (!Number.isNaN(base.getTime())) {
+      const cycleMonths = approvedCycle === "YEARLY" ? 12 : approvedCycle === "SIX_MONTHS" ? 6 : 1;
+      base.setMonth(base.getMonth() + cycleMonths);
+      base.setDate(base.getDate() - 1);
+      expiryDateStr = toYyyyMmDd(base);
+    }
+  }
+
+  const todayStr = getTodayFormatted();
+  const daysRemaining = expiryDateStr ? Math.max(0, calculateDaysRemaining(expiryDateStr, todayStr)) : 0;
+  const isMembershipActive =
+    daysRemaining > 0 &&
+    (activeMembership
+      ? activeMembership.status === "ACTIVE"
+      : latestRequest?.status === "APPROVED" ||
+        serverMembershipStatus === "ACTIVE" ||
+        memberProfile?.membershipStatus === "ACTIVE");
+
+  const currentPlan =
+    activeMembership?.plan ||
+    latestRequest?.plan ||
+    plans.find((p: MembershipPlan) => p.id === memberProfile?.currentPlanId) ||
+    plans[0] || {
+      name: "Strength Training Pass",
+      priceMonthly: 800,
+    };
 
   // Toggle Exercise Completion
   const handleToggleExerciseCompletion = async (dayNum: number, exerciseId: string) => {
@@ -444,7 +495,7 @@ export default function MemberDashboard() {
     setMeasurements(updated);
     saveMeasurements(updated);
 
-    updateProfile({ currentWeightKg: Number(newWeight) });
+    updateProfile({ currentWeightKg: Number(newWeight), weightKg: Number(newWeight) });
     showToast("Progress Logged!", "Added new body weight measurement.", "success");
   };
 
@@ -474,7 +525,7 @@ export default function MemberDashboard() {
   const memberInvoices = invoices.filter((i) => i.userId === user?.id);
 
   // Nutrition Macros
-  const currentWeightVal = memberProfile?.currentWeightKg || 70;
+  const currentWeightVal = memberProfile?.currentWeightKg ?? memberProfile?.weightKg ?? 70;
   const targetWeightVal = memberProfile?.targetWeightKg || 68;
   const dailyCalories = dietPlan?.dailyCalorieTarget || 2200;
   const proteinGrams = dietPlan?.dailyProteinTarget || 150;
@@ -992,7 +1043,7 @@ export default function MemberDashboard() {
               </div>
               <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-1">
                 <span className="text-[10px] text-slate-500 uppercase font-extrabold block">Expiry Date</span>
-                <span className="text-base font-black text-emerald-400 font-mono">{expiryDateStr}</span>
+                <span className="text-base font-black text-emerald-400 font-mono">{expiryDateStr || "N/A"}</span>
               </div>
             </div>
           </div>

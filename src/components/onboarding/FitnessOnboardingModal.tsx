@@ -15,7 +15,9 @@ export function FitnessOnboardingModal({ onClose }: FitnessOnboardingModalProps)
   const { user, memberProfile, updateProfile } = useAuth();
   const { showToast } = useNotification();
 
-  const [currentWeight, setCurrentWeight] = useState<string>(memberProfile?.currentWeightKg?.toString() || "75");
+  const [currentWeight, setCurrentWeight] = useState<string>(
+    (memberProfile?.currentWeightKg ?? memberProfile?.weightKg)?.toString() || "75"
+  );
   const [targetWeight, setTargetWeight] = useState<string>(memberProfile?.targetWeightKg?.toString() || "70");
   const [heightCm, setHeightCm] = useState<string>(memberProfile?.heightCm?.toString() || "175");
   const [age, setAge] = useState<string>(memberProfile?.age?.toString() || "25");
@@ -126,6 +128,7 @@ export function FitnessOnboardingModal({ onClose }: FitnessOnboardingModalProps)
 
     // 5. Update Profile locally & in DB
     updateProfile({
+      weightKg: weightKgNum,
       currentWeightKg: weightKgNum,
       targetWeightKg: targetWeightKgNum,
       heightCm: heightCmNum,

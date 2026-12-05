@@ -31,6 +31,7 @@ export async function GET(
           { member: { userId: identifier } },
         ],
       },
+      orderBy: { createdAt: "desc" },
       include: {
         member: {
           include: {
@@ -215,7 +216,7 @@ export async function GET(
     // Calculate days remaining
     const endDate = new Date(pass.membership.endDate);
     const diffTime = endDate.getTime() - now.getTime();
-    const daysRemaining = Math.max(0, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
+    const daysRemaining = Math.max(0, Math.round(diffTime / (1000 * 60 * 60 * 24)));
 
     const formattedPass = {
       id: pass.id,

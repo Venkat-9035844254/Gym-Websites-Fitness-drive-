@@ -103,6 +103,7 @@ export interface MemberProfile {
   expiryDate?: string;
   // Biometrics & Personalization
   currentWeightKg?: number;
+  weightKg?: number;
   targetWeightKg?: number;
   heightCm?: number;
   age?: number;
