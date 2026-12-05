@@ -241,8 +241,8 @@ export const EXERCISE_IMAGE_CATALOG: Record<string, ExerciseImageMapping> = {
     exerciseName: "Weighted Cable Crunch",
     category: "abs_obliques",
     filename: "weighted_cable_crunch.webp",
-    assetPath: "https://images.unsplash.com/photo-1541534741688-6078c6bfb5c5?auto=format&fit=crop&w=803&q=80",
-    fallbackUrl: "https://images.unsplash.com/photo-1541534741688-6078c6bfb5c5?auto=format&fit=crop&w=803&q=80",
+    assetPath: "https://res.cloudinary.com/crnwvrdz/image/upload/v1788061503/file_000000005b7c8211853836efcef01fe8.png",
+    fallbackUrl: "https://res.cloudinary.com/crnwvrdz/image/upload/v1788061503/file_000000005b7c8211853836efcef01fe8.png",
   },
   "Classic Floor Crunch": {
     exerciseName: "Classic Floor Crunch",
@@ -459,8 +459,8 @@ export const EXERCISE_IMAGE_CATALOG: Record<string, ExerciseImageMapping> = {
     exerciseName: "Single-Leg Bodyweight Calf Raise",
     category: "calves_hips",
     filename: "single_leg_bodyweight_calf_raise.webp",
-    assetPath: "https://images.unsplash.com/photo-1598971639058-fab3c3109a00?auto=format&fit=crop&w=808&q=80",
-    fallbackUrl: "https://images.unsplash.com/photo-1598971639058-fab3c3109a00?auto=format&fit=crop&w=808&q=80",
+    assetPath: "https://res.cloudinary.com/crnwvrdz/image/upload/v1788058752/file_00000000d6f88211ba88ca98ad110d82.png",
+    fallbackUrl: "https://res.cloudinary.com/crnwvrdz/image/upload/v1788058752/file_00000000d6f88211ba88ca98ad110d82.png",
   },
   "Seated Machine Hip Adduction": {
     exerciseName: "Seated Machine Hip Adduction",
