@@ -209,10 +209,26 @@ export default function MemberDashboard() {
 
   useEffect(() => {
     runMembershipExpiryCheck();
-    if (memberProfile && !memberProfile.hasCompletedOnboarding) {
+    if (!user || !memberProfile) return;
+
+    const alreadyCompletedLocal =
+      typeof window !== "undefined" &&
+      localStorage.getItem(`apex_onboarding_completed_${user.id}`) === "true";
+
+    const hasSavedPlansOrBiometrics = Boolean(
+      memberProfile.hasCompletedOnboarding ||
+      (memberProfile.workoutPlanJson && memberProfile.dietPlanJson) ||
+      (memberProfile.age &&
+        memberProfile.heightCm &&
+        (memberProfile.currentWeightKg || (memberProfile as any).weightKg))
+    );
+
+    if (!alreadyCompletedLocal && !hasSavedPlansOrBiometrics) {
       setShowOnboardingModal(true);
+    } else {
+      setShowOnboardingModal(false);
     }
-  }, [memberProfile]);
+  }, [user, memberProfile]);
 
   // Load/Generate Workout & Diet Plans
   useEffect(() => {

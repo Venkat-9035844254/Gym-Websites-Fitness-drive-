@@ -156,10 +156,14 @@ export function FitnessOnboardingModal({ onClose }: FitnessOnboardingModalProps)
       saveMeasurements([newMeasurement, ...existing]);
     }
 
+    if (user?.id && typeof window !== "undefined") {
+      localStorage.setItem(`apex_onboarding_completed_${user.id}`, "true");
+    }
+
     // 7. Trigger dynamic plan generation on server
     try {
       if (user?.id) {
-        await apiFetch("/api/plans/regenerate", {
+        const res = await apiFetch("/api/plans/regenerate", {
           method: "POST",
           body: JSON.stringify({
             userId: user.id,
@@ -174,6 +178,15 @@ export function FitnessOnboardingModal({ onClose }: FitnessOnboardingModalProps)
             dietBudgetPeriod: memberProfile?.dietBudgetPeriod || "MONTHLY",
           }),
         });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.success && data.workoutPlan && data.dietPlan) {
+            updateProfile({
+              workoutPlanJson: JSON.stringify(data.workoutPlan),
+              dietPlanJson: JSON.stringify(data.dietPlan),
+            });
+          }
+        }
       }
     } catch (err) {
       console.error("[ONBOARDING] Plan regeneration fetch error:", err);
